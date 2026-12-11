@@ -1,0 +1,41 @@
+name: Refresh JP Residential Pool
+
+on:
+  schedule:
+    # 每 6 小时自动刷新一次日本家宽节点池（UTC 0/6/12/18 点）
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-jp-pool
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build JP node pool
+        run: python3 scripts/build_clash.py --country JP --top-n 16 --out vpngate-jp.yaml
+
+      - name: Commit and push updated pool
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vpngate-jp.yaml
+          if git diff --cached --quiet; then
+            echo "No changes to vpngate-jp.yaml"
+            exit 0
+          fi
+          git commit -m "chore: refresh vpngate-jp.yaml [skip ci]"
+          git push

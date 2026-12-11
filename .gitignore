@@ -1,0 +1,7 @@
+# 严禁将含个人机场订阅链接的本地配置文件提交到公开仓库！
+/vpngate-jp-airport-merge.yaml
+/vpngate-jp-auto.yaml
+*.local.yaml
+scripts/ip_check_cache.json
+__pycache__/
+*.pyc
