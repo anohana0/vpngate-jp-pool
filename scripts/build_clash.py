@@ -233,6 +233,10 @@ def main():
                     help="local VPN Gate CSV snapshot to read instead of fetching online")
     ap.add_argument("--tcp-only", action="store_true",
                     help="drop proto: udp nodes (needed when the dialer front cannot carry UDP, e.g. form 4 Worker front)")
+    ap.add_argument("--no-public", action="store_true",
+                    help="exclude all public-vpn* Tsukuba relay nodes completely")
+    ap.add_argument("--prefer-fresh", action="store_true",
+                    help="scan all non-public candidates (up to 100), prefer hosting=false & proxy=false nodes with fewest sessions/shortest uptime")
     args = ap.parse_args()
 
     country = args.country.upper()
@@ -248,9 +252,15 @@ def main():
     # up to 6 public, and whatever public is short of that quota is backfilled
     # from the others, up to TOP_N+CAND_EXTRA total. (Countries with few or no
     # public-vpn nodes used to silently lose up to 6 candidate slots here.)
-    cand_n = top_n + CAND_EXTRA
-    picked_pub = pub[:min(6, cand_n)]
-    rows = picked_pub + oth[:cand_n - len(picked_pub)]
+    if args.no_public:
+        rows = oth[:BATCH_MAX] if args.prefer_fresh else oth[:top_n + CAND_EXTRA]
+    else:
+        cand_n = top_n + CAND_EXTRA
+        picked_pub = pub[:min(6, cand_n)]
+        if args.prefer_fresh:
+            rows = (oth + picked_pub)[:BATCH_MAX]
+        else:
+            rows = picked_pub + oth[:cand_n - len(picked_pub)]
     rows.sort(key=lambda x: -x[0])
 
     if args.tcp_only:
@@ -276,10 +286,25 @@ def main():
             return 3
         return 1 if v["proxy"] else 0
 
-    # Main pool: clean first, then proxy-only, then unknown -- each tier by Score.
+    def _uptime(item):
+        try:
+            return int(item[3].get("Uptime") or 0)
+        except Exception:
+            return 10**12
+
+    # Main pool: clean first, then proxy-only, then unknown -- each tier by Score
+    # (or fewest sessions & shortest uptime under --prefer-fresh).
     # Hosting-flagged nodes are spares, only topping the pool up to MIN_MAIN.
-    ordered = sorted(rows, key=lambda x: (_tier(x), -x[0]))
-    main_pool = [x for x in ordered if _tier(x) < 3][:top_n]
+    if args.prefer_fresh:
+        ordered = sorted(rows, key=lambda x: (_tier(x), x[2], _uptime(x), -x[0]))
+        clean_pool = [x for x in ordered if _tier(x) == 0][:top_n]
+        if len(clean_pool) >= min_main:
+            main_pool = clean_pool
+        else:
+            main_pool = [x for x in ordered if _tier(x) < 3][:top_n]
+    else:
+        ordered = sorted(rows, key=lambda x: (_tier(x), -x[0]))
+        main_pool = [x for x in ordered if _tier(x) < 3][:top_n]
     spares = []
     if len(main_pool) < min_main:
         flagged_sorted = sorted((x for x in rows if _tier(x) == 3), key=lambda x: -x[0])
@@ -386,7 +411,7 @@ rules:
 
     tmp_out = "%s.tmp.%d" % (out_path, os.getpid())
     try:
-        with open(tmp_out, "w") as f:
+        with open(tmp_out, "w", encoding="utf-8") as f:
             f.write(yaml)
         os.replace(tmp_out, out_path)
     except Exception:

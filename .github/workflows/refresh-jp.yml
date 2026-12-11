@@ -26,7 +26,7 @@ jobs:
           python-version: "3.11"
 
       - name: Build JP node pool
-        run: python3 scripts/build_clash.py --country JP --top-n 16 --out vpngate-jp.yaml
+        run: python3 scripts/build_clash.py --country JP --no-public --prefer-fresh --top-n 12 --min-main 3 --out vpngate-jp.yaml
 
       - name: Commit and push updated pool
         run: |
